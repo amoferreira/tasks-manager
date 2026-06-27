@@ -4,10 +4,10 @@ from __future__ import annotations
 # Fonts
 # ---------------------------------------------------------------------------
 FONT_FAMILY = "Roboto"
-FONT_SIZE_TITLE = 20
-FONT_SIZE_SUBTITLE = 17
-FONT_SIZE_BODY = 15
-FONT_SIZE_SMALL = 13
+FONT_SIZE_TITLE = 22
+FONT_SIZE_SUBTITLE = 19
+FONT_SIZE_BODY = 17
+FONT_SIZE_SMALL = 15
 
 # ---------------------------------------------------------------------------
 # Priority  (1 = high, 2 = medium, 3 = low)

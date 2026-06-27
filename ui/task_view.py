@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Callable
 
 import customtkinter as ctk
@@ -17,6 +18,7 @@ class TaskView(ctk.CTkFrame):
         self._repo = repo
         self._filter: TaskStatus | None = None  # None = all
         self._tag_filter: str | None = None
+        self._due_today: bool = False
         self._search_query: str = ""
 
         self.grid_columnconfigure(0, weight=1)
@@ -57,7 +59,7 @@ class TaskView(ctk.CTkFrame):
 
         # ── Row 1: filter buttons ─────────────────────────────────────
         filter_row = ctk.CTkFrame(toolbar, fg_color="transparent")
-        filter_row.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        filter_row.grid(row=1, column=0, sticky="w", pady=(3, 0))
 
         self._filter_buttons: dict[TaskStatus | None, ctk.CTkButton] = {}
         filters: list[tuple[TaskStatus | None, str]] = [
@@ -81,9 +83,26 @@ class TaskView(ctk.CTkFrame):
             btn.grid(row=0, column=i, padx=(0, 4))
             self._filter_buttons[status] = btn
 
+        # Separator + Due Today toggle
+        ctk.CTkFrame(filter_row, width=1, fg_color=("gray70", "gray40")).grid(
+            row=0, column=len(filters), padx=(8, 8), sticky="ns"
+        )
+
+        self._due_today_btn = ctk.CTkButton(
+            filter_row,
+            text="📅 Due Today",
+            width=110,
+            height=28,
+            font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
+            fg_color="transparent",
+            hover_color=("gray65", "gray35"),
+            command=self._toggle_due_today,
+        )
+        self._due_today_btn.grid(row=0, column=len(filters) + 1, padx=(0, 4))
+
         # ── Row 2: tag filter (rebuilt dynamically on each refresh) ──────
         self._tag_row = ctk.CTkFrame(toolbar, fg_color="transparent")
-        self._tag_row.grid(row=2, column=0, sticky="w", pady=(4, 0))
+        self._tag_row.grid(row=2, column=0, sticky="w", pady=(2, 0))
 
     def _build_list(self) -> None:
         self._scroll_frame = ctk.CTkScrollableFrame(
@@ -102,6 +121,14 @@ class TaskView(ctk.CTkFrame):
         self._filter = status
         for s, btn in self._filter_buttons.items():
             btn.configure(fg_color=("gray75", "gray25") if s == status else "transparent")
+        self.refresh()
+
+    def _toggle_due_today(self) -> None:
+        self._due_today = not self._due_today
+        self._due_today_btn.configure(
+            fg_color="#f39c12" if self._due_today else "transparent",
+            text_color="white" if self._due_today else ("gray10", "gray90"),
+        )
         self.refresh()
 
     def _set_tag_filter(self, tag: str | None) -> None:
@@ -164,6 +191,13 @@ class TaskView(ctk.CTkFrame):
 
         if self._tag_filter is not None:
             tasks = [t for t in tasks if self._tag_filter in t.tags]
+
+        if self._due_today:
+            today = date.today()
+            tasks = [
+                t for t in tasks
+                if t.due_date is not None and t.due_date.date() == today
+            ]
 
         return tasks
 
