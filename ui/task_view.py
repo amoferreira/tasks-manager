@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tkinter.messagebox as messagebox
 from datetime import date
 from typing import Callable
 
@@ -17,9 +18,10 @@ class TaskView(ctk.CTkFrame):
         super().__init__(parent, corner_radius=0, fg_color="transparent")
         self._repo = repo
         self._filter: TaskStatus | None = None  # None = all
-        self._tag_filter: str | None = None
+        self._tag_filters: set[str] = set()  # empty = all tags
         self._due_today: bool = False
         self._search_query: str = ""
+        self._sort_mode: str = "default"
 
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
@@ -37,7 +39,7 @@ class TaskView(ctk.CTkFrame):
         toolbar.grid_columnconfigure(0, weight=1)
 
         # ── Row 0: search + new button ────────────────────────────────
-        search_row = ctk.CTkFrame(toolbar, fg_color="transparent")
+        search_row = ctk.CTkFrame(toolbar, corner_radius=0, fg_color="transparent")
         search_row.grid(row=0, column=0, sticky="ew")
         search_row.grid_columnconfigure(0, weight=1)
 
@@ -58,8 +60,8 @@ class TaskView(ctk.CTkFrame):
         ).grid(row=0, column=1)
 
         # ── Row 1: filter buttons ─────────────────────────────────────
-        filter_row = ctk.CTkFrame(toolbar, fg_color="transparent")
-        filter_row.grid(row=1, column=0, sticky="w", pady=(3, 0))
+        filter_row = ctk.CTkFrame(toolbar, corner_radius=0, fg_color="transparent")
+        filter_row.grid(row=1, column=0, sticky="w", pady=(2, 2))
 
         self._filter_buttons: dict[TaskStatus | None, ctk.CTkButton] = {}
         filters: list[tuple[TaskStatus | None, str]] = [
@@ -100,8 +102,28 @@ class TaskView(ctk.CTkFrame):
         )
         self._due_today_btn.grid(row=0, column=len(filters) + 1, padx=(0, 4))
 
+        # Sort separator + dropdown
+        ctk.CTkFrame(filter_row, width=1, fg_color=("gray70", "gray40")).grid(
+            row=0, column=len(filters) + 2, padx=(8, 8), sticky="ns"
+        )
+        ctk.CTkLabel(
+            filter_row,
+            text="Sort:",
+            font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
+        ).grid(row=0, column=len(filters) + 3, padx=(0, 4))
+        self._sort_var = ctk.StringVar(value="Default")
+        ctk.CTkOptionMenu(
+            filter_row,
+            variable=self._sort_var,
+            values=["Default", "Priority ↑", "Priority ↓", "Date ↑", "Date ↓", "Due Date"],
+            width=120,
+            height=28,
+            font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
+            command=self._on_sort_changed,
+        ).grid(row=0, column=len(filters) + 4, padx=(0, 4))
+
         # ── Row 2: tag filter (rebuilt dynamically on each refresh) ──────
-        self._tag_row = ctk.CTkFrame(toolbar, fg_color="transparent")
+        self._tag_row = ctk.CTkFrame(toolbar, corner_radius=0, fg_color="transparent")
         self._tag_row.grid(row=2, column=0, sticky="w", pady=(2, 0))
 
     def _build_list(self) -> None:
@@ -131,15 +153,40 @@ class TaskView(ctk.CTkFrame):
         )
         self.refresh()
 
-    def _set_tag_filter(self, tag: str | None) -> None:
-        self._tag_filter = tag
+    def _toggle_tag_filter(self, tag: str) -> None:
+        if tag in self._tag_filters:
+            self._tag_filters.discard(tag)
+        else:
+            self._tag_filters.add(tag)
+        self.refresh()
+
+    def _clear_tag_filters(self) -> None:
+        self._tag_filters.clear()
+        self.refresh()
+
+    def _delete_tag(self, tag: str) -> None:
+        if messagebox.askyesno("Delete Tag", f"Delete unused tag '#{tag}'?", parent=self):
+            self._repo.delete_tag(tag)
+            self._tag_filters.discard(tag)
+            self.refresh()
+
+    def _on_sort_changed(self, value: str) -> None:
+        sort_map = {
+            "Default": "default",
+            "Priority ↑": "priority_asc",
+            "Priority ↓": "priority_desc",
+            "Date ↑": "date_asc",
+            "Date ↓": "date_desc",
+            "Due Date": "due_date",
+        }
+        self._sort_mode = sort_map.get(value, "default")
         self.refresh()
 
     def _rebuild_tag_buttons(self) -> None:
         for widget in self._tag_row.winfo_children():
             widget.destroy()
 
-        all_tags = sorted({tag for task in self._repo.get_all() for tag in task.tags})
+        all_tags = self._repo.get_all_tags_with_count()
         if not all_tags:
             return
 
@@ -158,22 +205,38 @@ class TaskView(ctk.CTkFrame):
             width=70,
             height=24,
             font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
-            fg_color=("gray75", "gray25") if self._tag_filter is None else "transparent",
+            fg_color=("gray75", "gray25") if not self._tag_filters else "transparent",
             hover_color=("gray65", "gray35"),
-            command=lambda: self._set_tag_filter(None),
+            command=self._clear_tag_filters,
         ).grid(row=0, column=1, padx=(0, 4))
 
-        for i, tag in enumerate(all_tags):
+        col = 2
+        for tag, count in all_tags:
+            is_selected = tag in self._tag_filters
             ctk.CTkButton(
                 self._tag_row,
                 text=f"#{tag}",
                 width=max(64, len(tag) * 9 + 20),
                 height=24,
                 font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
-                fg_color="#3498db" if tag == self._tag_filter else "transparent",
+                fg_color="#3498db" if is_selected else "transparent",
                 hover_color=("gray65", "gray35"),
-                command=lambda t=tag: self._set_tag_filter(t),
-            ).grid(row=0, column=i + 2, padx=(0, 4))
+                command=lambda t=tag: self._toggle_tag_filter(t),
+            ).grid(row=0, column=col, padx=(0, 2))
+            col += 1
+            if count == 0:
+                ctk.CTkButton(
+                    self._tag_row,
+                    text="×",
+                    width=22,
+                    height=24,
+                    font=ctk.CTkFont(size=theme.FONT_SIZE_SMALL),
+                    fg_color="#e74c3c",
+                    hover_color="#c0392b",
+                    text_color="white",
+                    command=lambda t=tag: self._delete_tag(t),
+                ).grid(row=0, column=col, padx=(0, 4))
+                col += 1
 
     def _on_search_changed(self, *_args: object) -> None:
         self._search_query = self._search_var.get()
@@ -189,8 +252,8 @@ class TaskView(ctk.CTkFrame):
         else:
             tasks = self._repo.get_all()
 
-        if self._tag_filter is not None:
-            tasks = [t for t in tasks if self._tag_filter in t.tags]
+        if self._tag_filters:
+            tasks = [t for t in tasks if any(tag in t.tags for tag in self._tag_filters)]
 
         if self._due_today:
             today = date.today()
@@ -212,8 +275,18 @@ class TaskView(ctk.CTkFrame):
             widget.destroy()
 
         tasks = self._get_tasks()
-        # Sort: active first, then by priority (1=high), then newest first
-        tasks.sort(key=lambda t: (t.status == TaskStatus.DONE, t.priority, -t.created_at.timestamp()))
+        if self._sort_mode == "priority_asc":
+            tasks.sort(key=lambda t: (t.priority, -t.created_at.timestamp()))
+        elif self._sort_mode == "priority_desc":
+            tasks.sort(key=lambda t: (-t.priority, -t.created_at.timestamp()))
+        elif self._sort_mode == "date_asc":
+            tasks.sort(key=lambda t: t.created_at.timestamp())
+        elif self._sort_mode == "date_desc":
+            tasks.sort(key=lambda t: -t.created_at.timestamp())
+        elif self._sort_mode == "due_date":
+            tasks.sort(key=lambda t: (t.due_date is None, t.due_date.timestamp() if t.due_date else 0))
+        else:  # default: active first → priority → newest
+            tasks.sort(key=lambda t: (t.status == TaskStatus.DONE, t.priority, -t.created_at.timestamp()))
 
         if not tasks:
             ctk.CTkLabel(
